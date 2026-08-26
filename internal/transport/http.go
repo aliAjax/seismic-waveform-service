@@ -2,8 +2,11 @@ package transport
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -128,16 +131,27 @@ func (s *Server) eventAction(w http.ResponseWriter, r *http.Request) {
 	if len(parts) == 5 && parts[4] == "publish" && r.Method == "POST" {
 		e, err := s.Catalog.Publish(id)
 		if err != nil {
-			writeErr(w, 409, err.Error())
+			status, kind := 409, "state_conflict"
+			if errors.Is(err, catalog.ErrEventNotFound) {
+				status, kind = 404, "not_found"
+			}
+			slog.Error("publish failed", "event_id", id, "error", err, "kind", kind)
+			writeErr(w, status, err.Error())
 			return
 		}
+		slog.Info("publish ok", "event_id", id)
 		write(w, 200, e)
 		return
 	}
 	if len(parts) == 5 && parts[4] == "explain" {
 		v, err := s.Catalog.Explain(id)
 		if err != nil {
-			writeErr(w, 500, err.Error())
+			status, kind := 500, "internal"
+			if errors.Is(err, catalog.ErrEventNotFound) {
+				status, kind = 404, "not_found"
+			}
+			slog.Error("explain failed", "event_id", id, "error", err, "kind", kind)
+			writeErr(w, status, err.Error())
 			return
 		}
 		write(w, 200, v)
@@ -154,5 +168,21 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 	write(w, status, map[string]any{"error": msg})
 }
 func logging(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { start := time.Now(); next.ServeHTTP(w, r); _ = start })
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("component", "http")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w}
+		next.ServeHTTP(sw, r)
+		level := slog.LevelInfo
+		if sw.status >= 400 {
+			level = slog.LevelError
+		}
+		logger.LogAttrs(r.Context(), level, "request",
+			slog.String("method", r.Method),
+			slog.String("path", r.URL.Path),
+			slog.Int("status", sw.status),
+			slog.String("duration", time.Since(start).String()),
+			slog.String("request_id", GetRequestID(r.Context())),
+		)
+	})
 }
