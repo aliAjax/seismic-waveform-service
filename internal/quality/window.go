@@ -12,13 +12,15 @@ type WindowStats struct {
 }
 
 func ComputeWindow(values []float64, start time.Time, rate float64) WindowStats {
-	w := WindowStats{Count: len(values), Start: start, Min: math.Inf(1), Max: math.Inf(-1)}
+	w := WindowStats{Count: len(values), Start: start}
 	if rate > 0 {
 		w.End = start.Add(time.Duration(float64(len(values)) / rate * float64(time.Second)))
 	}
 	if len(values) == 0 {
 		return w
 	}
+	w.Min = math.Inf(1)
+	w.Max = math.Inf(-1)
 	for _, v := range values {
 		w.Mean += v
 		if v < w.Min {

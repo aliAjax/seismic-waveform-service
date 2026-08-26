@@ -156,16 +156,21 @@ func Resample(samples []float64, from, to float64) []float64 {
 		return nil
 	}
 	if math.Abs(from-to) < 1e-9 {
-		return samples
+		return append([]float64(nil), samples...)
 	}
 	n := int(math.Round(float64(len(samples)) * to / from))
 	if n < 1 {
 		n = 1
 	}
+	last := len(samples) - 1
 	out := make([]float64, n)
 	for i := range out {
 		pos := float64(i) * from / to
 		lo := int(pos)
+		if lo >= last {
+			out[i] = samples[last]
+			continue
+		}
 		f := pos - float64(lo)
 		out[i] = samples[lo]*(1-f) + samples[lo+1]*f
 	}
@@ -173,7 +178,7 @@ func Resample(samples []float64, from, to float64) []float64 {
 }
 func Decimate(samples []float64, factor int) []float64 {
 	if factor < 2 {
-		return samples
+		return append([]float64(nil), samples...)
 	}
 	out := make([]float64, 0, (len(samples)+factor-1)/factor)
 	for i := 0; i < len(samples); i += factor {
@@ -248,7 +253,7 @@ func RMS(samples []float64) float64 {
 	return math.Sqrt(s / float64(len(samples)))
 }
 func Clip(samples []float64, limit float64) []float64 {
-	out := samples
+	out := append([]float64(nil), samples...)
 	for i, v := range out {
 		if v > limit {
 			out[i] = limit
@@ -273,6 +278,12 @@ func Merge(a, b domain.WaveformSegment) domain.WaveformSegment {
 	gap := int(b.Start.Sub(a.Start)/step) - len(a.Samples)
 	if gap > 0 {
 		a.Samples = append(a.Samples, make([]float64, gap)...)
+	} else if gap < 0 {
+		overlap := -gap
+		if overlap >= len(b.Samples) {
+			return a
+		}
+		b.Samples = b.Samples[overlap:]
 	}
 	a.Samples = append(a.Samples, b.Samples...)
 	a.RawDigest = domain.Digest(a.Samples)
