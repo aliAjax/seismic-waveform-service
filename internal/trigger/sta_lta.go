@@ -26,7 +26,17 @@ func (d Detector) Detect(seg domain.WaveformSegment) []domain.Trigger {
 	}
 	out := []domain.Trigger{}
 	active := false
-	last := time.Time{}
+	// lastTriggerStart is the start time of the most recently emitted trigger.
+	// Cooldown suppresses a new trigger only while it overlaps the previous
+	// trigger's active window, so a genuinely new event that begins after the
+	// prior trigger has decayed is never swallowed.
+	lastTriggerStart := time.Time{}
+	var cur *domain.Trigger
+	extend := func(at time.Time, ratio float64) {
+		if cur != nil && ratio >= d.OffThreshold && at.After(cur.End) {
+			cur.End = at
+		}
+	}
 	for i := d.LTA; i < len(abs); i++ {
 		sta := avg(abs[i-d.STA : i])
 		lta := avg(abs[i-d.LTA : i])
@@ -35,15 +45,23 @@ func (d Detector) Detect(seg domain.WaveformSegment) []domain.Trigger {
 		}
 		ratio := sta / lta
 		at := seg.Start.Add(time.Duration(float64(i) / seg.SampleRate * float64(time.Second)))
-		if !active && ratio >= d.Threshold && (last.IsZero() || at.Sub(last) >= d.Cooldown) {
+		// A new trigger fires only when not currently active AND enough time has
+		// elapsed since the previous trigger's start (cooldown). Because the
+		// previous trigger must have ended (active==false) before we reach here,
+		// a nearby-but-distinct second event is preserved rather than swallowed.
+		if !active && ratio >= d.Threshold && (lastTriggerStart.IsZero() || at.Sub(lastTriggerStart) >= d.Cooldown) {
 			active = true
-			out = append(out, domain.Trigger{ID: fmt.Sprintf("trg-%s-%d", seg.ChannelID, i), ChannelID: seg.ChannelID, Start: at, End: at.Add(time.Second), STA: sta, LTA: lta, Ratio: ratio, Threshold: d.Threshold, Confidence: math.Min(1, ratio/(d.Threshold*2)), CreatedAt: time.Now().UTC()})
+			out = append(out, domain.Trigger{ID: fmt.Sprintf("trg-%s-%d", seg.ChannelID, i), ChannelID: seg.ChannelID, Start: at, End: at, STA: sta, LTA: lta, Ratio: ratio, Threshold: d.Threshold, Confidence: math.Min(1, ratio/(d.Threshold*2)), CreatedAt: time.Now().UTC()})
+			cur = &out[len(out)-1]
+			lastTriggerStart = at
+			continue
 		}
 		if active {
-			last = at
+			extend(at, ratio)
 		}
 		if active && ratio < d.OffThreshold {
 			active = false
+			cur = nil
 		}
 	}
 	return out
