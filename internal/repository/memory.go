@@ -17,6 +17,9 @@ func (r *WaveformRepository) Save(s domain.WaveformSegment) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.segments[s.ID]; !ok {
+		if s.Samples != nil {
+			s.Samples = append([]float64(nil), s.Samples...)
+		}
 		r.segments[s.ID] = s
 	}
 }
@@ -24,7 +27,13 @@ func (r *WaveformRepository) Get(id string) (domain.WaveformSegment, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	s, ok := r.segments[id]
-	return s, ok
+	if !ok {
+		return s, false
+	}
+	if s.Samples != nil {
+		s.Samples = append([]float64(nil), s.Samples...)
+	}
+	return s, true
 }
 func (r *WaveformRepository) Window(id string, start, end int) ([]float64, bool) {
 	s, ok := r.Get(id)
@@ -40,5 +49,7 @@ func (r *WaveformRepository) Window(id string, start, end int) ([]float64, bool)
 	if start > end {
 		return nil, false
 	}
-	return s.Samples[start:end], true
+	out := make([]float64, end-start)
+	copy(out, s.Samples[start:end])
+	return out, true
 }

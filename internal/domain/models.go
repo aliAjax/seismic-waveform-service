@@ -111,35 +111,55 @@ type Store struct {
 func NewStore() *Store {
 	return &Store{Networks: map[string]Network{}, Stations: map[string]Station{}, Channels: map[string]Channel{}, Segments: map[string]WaveformSegment{}, Reports: map[string][]QualityReport{}, Triggers: map[string]Trigger{}, Events: map[string]*Event{}}
 }
+func cloneSegment(seg WaveformSegment) WaveformSegment {
+	if seg.Samples != nil {
+		seg.Samples = append([]float64(nil), seg.Samples...)
+	}
+	return seg
+}
 func (s *Store) PutSegment(seg WaveformSegment) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.Segments[seg.ID] = seg
+	s.Segments[seg.ID] = cloneSegment(seg)
 }
 func (s *Store) GetSegment(id string) (WaveformSegment, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	v, ok := s.Segments[id]
-	return v, ok
+	if !ok {
+		return v, false
+	}
+	return cloneSegment(v), true
 }
 func (s *Store) ListSegments() []WaveformSegment {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]WaveformSegment, 0, len(s.Segments))
 	for _, v := range s.Segments {
-		out = append(out, v)
+		out = append(out, cloneSegment(v))
 	}
 	return out
 }
 func (s *Store) PutReport(r QualityReport) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if r.Messages != nil {
+		r.Messages = append([]string(nil), r.Messages...)
+	}
 	s.Reports[r.SegmentID] = append(s.Reports[r.SegmentID], r)
 }
 func (s *Store) ListReports(id string) []QualityReport {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return append([]QualityReport(nil), s.Reports[id]...)
+	src := s.Reports[id]
+	out := make([]QualityReport, len(src))
+	for i, r := range src {
+		if r.Messages != nil {
+			r.Messages = append([]string(nil), r.Messages...)
+		}
+		out[i] = r
+	}
+	return out
 }
 func (s *Store) PutTrigger(t Trigger) { s.mu.Lock(); defer s.mu.Unlock(); s.Triggers[t.ID] = t }
 func (s *Store) ListTriggers() []Trigger {
@@ -152,7 +172,22 @@ func (s *Store) ListTriggers() []Trigger {
 	sort.Slice(out, func(i, j int) bool { return out[i].Start.Before(out[j].Start) })
 	return out
 }
-func (s *Store) PutEvent(e *Event) { s.mu.Lock(); defer s.mu.Unlock(); s.Events[e.ID] = e }
+func cloneEvent(e *Event) *Event {
+	c := *e
+	if e.Revisions != nil {
+		c.Revisions = make([]EventRevision, len(e.Revisions))
+		for i, r := range e.Revisions {
+			r.TriggerIDs = append([]string(nil), r.TriggerIDs...)
+			c.Revisions[i] = r
+		}
+	}
+	return &c
+}
+func (s *Store) PutEvent(e *Event) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Events[e.ID] = cloneEvent(e)
+}
 func (s *Store) GetEvent(id string) (*Event, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -160,18 +195,14 @@ func (s *Store) GetEvent(id string) (*Event, bool) {
 	if !ok {
 		return nil, false
 	}
-	c := *e
-	c.Revisions = append([]EventRevision(nil), e.Revisions...)
-	return &c, true
+	return cloneEvent(e), true
 }
 func (s *Store) ListEvents() []*Event {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]*Event, 0, len(s.Events))
 	for _, e := range s.Events {
-		c := *e
-		c.Revisions = append([]EventRevision(nil), e.Revisions...)
-		out = append(out, &c)
+		out = append(out, cloneEvent(e))
 	}
 	return out
 }
