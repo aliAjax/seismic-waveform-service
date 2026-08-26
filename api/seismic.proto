@@ -1,0 +1,15 @@
+syntax = "proto3";
+package seismic.v1;
+option go_package = "example.com/seismic-waveform-service/api/seismicv1";
+service Waveform { rpc Stream(StreamRequest) returns (stream Segment); }
+service QC { rpc Check(CheckRequest) returns (QualityReport); }
+service Detector { rpc Trigger(TriggerRequest) returns (TriggerResponse); }
+service Catalog { rpc Associate(AssociateRequest) returns (AssociateResponse); }
+message StreamRequest { string channel_id = 1; int64 from_unix_nano = 2; }
+message Segment { string id = 1; string channel_id = 2; int64 start_unix_nano = 3; double sample_rate = 4; repeated double samples = 5; }
+message CheckRequest { Segment segment = 1; }
+message QualityReport { string segment_id = 1; double score = 2; repeated string messages = 3; }
+message TriggerRequest { Segment segment = 1; double threshold = 2; }
+message TriggerResponse { repeated string trigger_ids = 1; }
+message AssociateRequest { repeated string trigger_ids = 1; }
+message AssociateResponse { repeated string event_ids = 1; }
