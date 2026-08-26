@@ -1,0 +1,20 @@
+openapi: 3.0.3
+info:
+  title: Seismic Waveform Service
+  version: 1.0.0
+paths:
+  /healthz: {get: {responses: {"200": {description: healthy}}}}
+  /api/v1/waveforms/ingest:
+    post:
+      requestBody: {required: true, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+      responses: {"201": {description: accepted}, "400": {description: invalid miniSEED}}
+  /api/v1/waveforms/window:
+    get:
+      parameters: [{in: query, name: segment_id, required: true, schema: {type: string}}, {in: query, name: start, schema: {type: integer}}, {in: query, name: end, schema: {type: integer}}]
+      responses: {"200": {description: waveform samples}}
+  /api/v1/quality-reports: {get: {responses: {"200": {description: QC reports}}}}
+  /api/v1/triggers: {get: {responses: {"200": {description: triggers}}}}
+  /api/v1/events: {get: {responses: {"200": {description: event catalog}}}}
+  /api/v1/events/associate: {post: {responses: {"200": {description: association result}}}}
+  /api/v1/events/{id}/publish: {post: {parameters: [{in: path, name: id, required: true, schema: {type: string}}], responses: {"200": {description: published event}}}}
+  /api/v1/events/{id}/explain: {get: {parameters: [{in: path, name: id, required: true, schema: {type: string}}], responses: {"200": {description: revision explanation}}}}
