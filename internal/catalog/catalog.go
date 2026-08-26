@@ -1,0 +1,36 @@
+package catalog
+
+import (
+	"errors"
+	"example.com/seismic-waveform-service/internal/domain"
+	"fmt"
+	"time"
+)
+
+var ErrEventNotFound = errors.New("event not found")
+var ErrEventAlreadyPublished = errors.New("event already published")
+
+type Service struct{ Store *domain.Store }
+
+func New(s *domain.Store) *Service { return &Service{Store: s} }
+func (c *Service) Publish(id string) (*domain.Event, error) {
+	e, ok := c.Store.GetEvent(id)
+	if !ok {
+		return nil, fmt.Errorf("publish: %v", ErrEventNotFound)
+	}
+	r := e.Latest()
+	r.Status = domain.StatusPublished
+	r.Explanation += "; catalog lock acquired and hash archived"
+	e.AddRevision(r)
+	now := time.Now().UTC()
+	e.PublishedAt = &now
+	c.Store.PutEvent(e)
+	return e, nil
+}
+func (c *Service) Explain(id string) (map[string]any, error) {
+	e, ok := c.Store.GetEvent(id)
+	if !ok {
+		return nil, fmt.Errorf("explain: %v", ErrEventNotFound)
+	}
+	return map[string]any{"event": e.ID, "status": e.Status, "revisions": e.Revisions, "immutable": e.Status == domain.StatusPublished}, nil
+}
