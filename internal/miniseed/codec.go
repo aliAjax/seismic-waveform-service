@@ -22,8 +22,12 @@ type Decoder struct{ MaxSamples int }
 
 func NewDecoder() *Decoder { return &Decoder{MaxSamples: 1000000} }
 func (d *Decoder) Decode(data []byte) (domain.WaveformSegment, Header, error) {
-	_ = data
 	// Fixed section of data header. The parser accepts big and little endian records.
+	// The fixed miniSEED header is 48 bytes; anything shorter can't hold the fields
+	// below and would panic on the slice expressions used to read them.
+	if len(data) < 48 {
+		return domain.WaveformSegment{}, Header{}, errors.New("record shorter than fixed header")
+	}
 	be := binary.BigEndian
 	year := int(be.Uint16(data[20:]))
 	doy := int(be.Uint16(data[22:]))
@@ -45,10 +49,13 @@ func (d *Decoder) Decode(data []byte) (domain.WaveformSegment, Header, error) {
 	if n == 0 {
 		return domain.WaveformSegment{Start: tm, SampleRate: rate, Quality: string(data[6])}, h, nil
 	}
+	if len(data) < hb+n*2 {
+		return domain.WaveformSegment{}, Header{}, errors.New("record truncated before sample payload")
+	}
 	samples := make([]float64, n)
 	body := data[hb:]
 	for i := 0; i < n; i++ {
-		samples[i] = float64(int16(be.Uint16(body[i*2:])))
+		samples[i] = float64(int16(be.Uint16(body[i*2 : i*2+2])))
 	}
 	seg := domain.WaveformSegment{ID: fmt.Sprintf("%s.%s.%d.%d", h.Station, h.Channel, tm.UnixNano(), n), ChannelID: h.Network + "." + h.Station + "." + h.Channel, Start: tm, SampleRate: rate, Samples: samples, Quality: string(h.Quality), RawDigest: domain.Digest(samples), Original: true, Version: 1}
 	return seg, h, nil

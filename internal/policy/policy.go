@@ -52,6 +52,9 @@ func (e *Engine) Put(r Rule) error {
 		r.CreatedAt = time.Now().UTC()
 	}
 	e.mu.Lock()
+	if e.rules == nil {
+		e.rules = map[string]Rule{}
+	}
 	e.rules[r.ID] = r
 	e.version++
 	e.mu.Unlock()
