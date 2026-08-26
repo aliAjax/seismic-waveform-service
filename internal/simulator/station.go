@@ -4,6 +4,7 @@ import (
 	"context"
 	"example.com/seismic-waveform-service/internal/miniseed"
 	"example.com/seismic-waveform-service/internal/seedlink"
+	"io"
 	"math"
 	"math/rand"
 	"time"
@@ -57,10 +58,19 @@ func NewSource(stations []Station, start time.Time, segments, samples int, delay
 }
 func (s *Source) Recv(ctx context.Context) (seedlink.Frame, error) {
 	if s.index >= len(s.frames) {
-		return seedlink.Frame{}, context.Canceled
+		return seedlink.Frame{}, io.EOF
 	}
 	if s.delay > 0 {
-		time.Sleep(s.delay)
+		t := time.NewTimer(s.delay)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return seedlink.Frame{}, ctx.Err()
+		case <-t.C:
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return seedlink.Frame{}, err
 	}
 	f := s.frames[s.index]
 	s.index++

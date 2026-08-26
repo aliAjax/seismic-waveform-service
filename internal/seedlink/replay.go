@@ -26,7 +26,16 @@ func (r *FileReplay) Recv(ctx context.Context) (Frame, error) {
 		return Frame{}, io.EOF
 	}
 	if r.Delay > 0 {
-		time.Sleep(r.Delay)
+		t := time.NewTimer(r.Delay)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return Frame{}, ctx.Err()
+		case <-t.C:
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return Frame{}, err
 	}
 	f := r.Frames[r.Index]
 	r.Index++
