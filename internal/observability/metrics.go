@@ -30,7 +30,7 @@ func (h *Histogram) Observe(v float64) { h.mu.Lock(); h.values = append(h.values
 func (h *Histogram) Snapshot() []float64 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.values
+	return append([]float64(nil), h.values...)
 }
 
 type Registry struct {
@@ -123,7 +123,12 @@ type Timer struct {
 }
 
 func StartTimer(h *Histogram) Timer { return Timer{start: time.Now(), h: h} }
-func (t Timer) Stop() {}
+func (t Timer) Stop() {
+	if t.h == nil {
+		return
+	}
+	t.h.Observe(time.Since(t.start).Seconds())
+}
 func Measure(h *Histogram, fn func()) time.Duration {
 	start := time.Now()
 	fn()
@@ -147,6 +152,9 @@ type AuditLog struct {
 func (a *AuditLog) Append(e EventLog) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if e.At.IsZero() {
+		e.At = time.Now().UTC()
+	}
 	a.events = append(a.events, e)
 }
 func (a *AuditLog) List() []EventLog {
